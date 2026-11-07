@@ -830,6 +830,11 @@ static int pci_raw_set_power_state(struct pci_dev *dev, pci_power_t state)
 	if (dev->current_state == state)
 		return 0;
 
+#ifdef CONFIG_PCI_QTI
+	if (dev->no_d3hot)
+		return 0;
+#endif
+
 	if (!dev->pm_cap)
 		return -EIO;
 
@@ -936,6 +941,10 @@ void pci_update_current_state(struct pci_dev *dev, pci_power_t state)
 	if (platform_pci_get_power_state(dev) == PCI_D3cold ||
 	    !pci_device_is_present(dev)) {
 		dev->current_state = PCI_D3cold;
+#ifdef CONFIG_PCI_QTI
+	} else if (dev->no_d3hot) {
+		dev->current_state = PCI_D0;
+#endif
 	} else if (dev->pm_cap) {
 		u16 pmcsr;
 

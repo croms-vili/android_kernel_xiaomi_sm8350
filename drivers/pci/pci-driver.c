@@ -980,12 +980,22 @@ static int pci_pm_resume(struct device *dev)
 	const struct dev_pm_ops *pm = dev->driver ? dev->driver->pm : NULL;
 	int error = 0;
 
+#ifdef CONFIG_PCI_QTI
+	/* we skipped d3hot processing so skip re-init */
+	if (pci_dev->no_d3hot)
+		goto skip_restore;
+#endif
+
 	/*
 	 * This is necessary for the suspend error path in which resume is
 	 * called without restoring the standard config registers of the device.
 	 */
 	if (pci_dev->state_saved)
 		pci_restore_standard_config(pci_dev);
+
+#ifdef CONFIG_PCI_QTI
+skip_restore:
+#endif
 
 	if (pci_has_legacy_pm_support(pci_dev))
 		return pci_legacy_resume(dev);
