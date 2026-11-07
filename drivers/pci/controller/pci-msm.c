@@ -7040,6 +7040,8 @@ static int msm_pci_probe(struct pci_dev *pci_dev,
 	root_dev->pci_dev = pci_dev;
 	dev_set_drvdata(&pci_dev->dev, root_dev);
 
+	pci_dev->no_d3hot = true;
+
 	ret = dma_set_mask_and_coherent(&pci_dev->dev, DMA_BIT_MASK(64));
 	if (ret) {
 		PCIE_ERR(pcie_dev, "DMA set mask failed (%d)\n", ret);
