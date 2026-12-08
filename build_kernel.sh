@@ -22,6 +22,8 @@ else
     if [ ! -d "$KERNEL_DIR/.git" ]; then
         echo "[+] Cloning kernel ($KERNEL_BRANCH)..."
         git clone --recurse-submodules -b "$KERNEL_BRANCH" "$KERNEL_REPO" "$KERNEL_DIR"
+    else
+        git -C "$KERNEL_DIR" pull --ff-only || true
     fi
 fi
 
@@ -59,6 +61,7 @@ MAKE_ARGS=(
     CC=clang
     LLVM=1
     LLVM_IAS=1
+    TARGET_PRODUCT=vili
     CROSS_COMPILE=aarch64-linux-gnu-
     CROSS_COMPILE_ARM32=arm-linux-gnueabi-
 )
@@ -84,8 +87,13 @@ trap on_error ERR
 echo "[+] Configuring $DEFCONFIG..."
 make "${MAKE_ARGS[@]}" "$DEFCONFIG" 2>&1 | tee "$LOG_FILE"
 
-echo "[+] Building Image and dtbs..."
-make "${MAKE_ARGS[@]}" Image dtbs 2>&1 | tee -a "$LOG_FILE"
+echo "[+] Building Image, dtbs, and modules..."
+make "${MAKE_ARGS[@]}" Image dtbs modules 2>&1 | tee -a "$LOG_FILE"
+
+MOD_STAGE="$OUT_DIR/modules_stage"
+rm -rf "$MOD_STAGE"
+echo "[+] Staging stripped kernel modules..."
+make "${MAKE_ARGS[@]}" INSTALL_MOD_PATH="$MOD_STAGE" INSTALL_MOD_STRIP=1 modules_install 2>&1 | tee -a "$LOG_FILE"
 
 BOOT_OUT="$OUT_DIR/arch/arm64/boot"
 [ -f "$BOOT_OUT/Image" ] || { echo "[-] Missing $BOOT_OUT/Image"; exit 1; }
@@ -109,10 +117,36 @@ if [ ! -f "$BOOT_OUT/dtbo.img" ]; then
 fi
 
 echo "[+] Packaging with AnyKernel3..."
-rm -f "$AK3_DIR/Image" "$AK3_DIR/dtbo.img" "$AK3_DIR/dtb" "$AK3_DIR"/*.zip
+rm -rf "$AK3_DIR/Image" "$AK3_DIR/dtbo.img" "$AK3_DIR/dtb" "$AK3_DIR"/*.zip \
+       "$AK3_DIR/modules" "$AK3_DIR/vendor_ramdisk" \
+       "$AK3_DIR/boot-files" "$AK3_DIR/vendor_boot-files"
 cp "$BOOT_OUT/Image" "$AK3_DIR/Image"
 [ -f "$BOOT_OUT/dtbo.img" ] && cp "$BOOT_OUT/dtbo.img" "$AK3_DIR/dtbo.img"
 cat "$BOOT_OUT/dts/vendor/qcom/"*.dtb > "$AK3_DIR/dtb"
+
+mkdir -p "$AK3_DIR/modules/vendor/lib/modules" "$AK3_DIR/vendor_ramdisk/lib/modules"
+find "$MOD_STAGE/lib/modules" -type f -name '*.ko' -exec cp -f {} "$AK3_DIR/modules/vendor/lib/modules/" \;
+
+BOOT_KERNEL_MODULES=(
+    fts_touch_spi.ko
+    adsp_loader_dlkm.ko
+    apr_dlkm.ko
+    hwid.ko
+    mmhardware_sysfs_dlkm.ko
+    msm_drm.ko
+    q6_notifier_dlkm.ko
+    q6_pdr_dlkm.ko
+    qti_battery_charger_main.ko
+    snd_event_dlkm.ko
+    xiaomi_touch.ko
+)
+for mod in "${BOOT_KERNEL_MODULES[@]}"; do
+    if [ -f "$AK3_DIR/modules/vendor/lib/modules/$mod" ]; then
+        cp -f "$AK3_DIR/modules/vendor/lib/modules/$mod" "$AK3_DIR/vendor_ramdisk/lib/modules/$mod"
+    else
+        echo "[-] Warning: missing first-stage module $mod" >&2
+    fi
+done
 
 KVER=$(make -s -C "$KERNEL_DIR" kernelversion)
 DATE_TAG=$(date +%Y%m%d-%H%M)
