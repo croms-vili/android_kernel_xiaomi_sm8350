@@ -62,20 +62,55 @@ MAKE_ARGS=(
     CROSS_COMPILE_ARM32=arm-linux-gnueabi-
 )
 
-echo "[+] Configuring $DEFCONFIG..."
-make "${MAKE_ARGS[@]}" "$DEFCONFIG"
+LOG_FILE="${LOG_FILE:-$WORK_DIR/build.log}"
+ERROR_LOG="${ERROR_LOG:-$WORK_DIR/error.log}"
 
-echo "[+] Building Image, dtbo.img, and dtbs..."
-make "${MAKE_ARGS[@]}" Image dtbo.img dtbs
+on_error() {
+    echo "[-] Build failed! Extracting errors to $ERROR_LOG..."
+    if [ -f "$LOG_FILE" ]; then
+        {
+            echo "=== Errors ==="
+            grep -n -B 2 -A 4 -E "error:|fatal error:|undefined reference|Stop\." "$LOG_FILE" | head -n 120 || true
+            echo ""
+            echo "=== Tail of $LOG_FILE ==="
+            tail -n 50 "$LOG_FILE"
+        } > "$ERROR_LOG"
+        tail -n 30 "$ERROR_LOG"
+    fi
+}
+trap on_error ERR
+
+echo "[+] Configuring $DEFCONFIG..."
+make "${MAKE_ARGS[@]}" "$DEFCONFIG" 2>&1 | tee "$LOG_FILE"
+
+echo "[+] Building Image and dtbs..."
+make "${MAKE_ARGS[@]}" Image dtbs 2>&1 | tee -a "$LOG_FILE"
 
 BOOT_OUT="$OUT_DIR/arch/arm64/boot"
 [ -f "$BOOT_OUT/Image" ] || { echo "[-] Missing $BOOT_OUT/Image"; exit 1; }
-[ -f "$BOOT_OUT/dtbo.img" ] || { echo "[-] Missing $BOOT_OUT/dtbo.img"; exit 1; }
+
+# Build dtbo.img from compiled *.dtbo overlays using mkdtboimg.py
+if [ ! -f "$BOOT_OUT/dtbo.img" ]; then
+    MKDTBOIMG="$WORK_DIR/mkdtboimg.py"
+    if ! command -v mkdtboimg >/dev/null 2>&1 && [ ! -f "$MKDTBOIMG" ]; then
+        echo "[+] Downloading mkdtboimg.py..."
+        curl -fsSL "https://raw.githubusercontent.com/LineageOS/android_system_libufdt/lineage-22.1/utils/src/mkdtboimg.py" -o "$MKDTBOIMG"
+    fi
+    DTBO_FILES=("$BOOT_OUT/dts/vendor/qcom/"*.dtbo)
+    if [ -e "${DTBO_FILES[0]}" ]; then
+        echo "[+] Creating dtbo.img..."
+        if command -v mkdtboimg >/dev/null 2>&1; then
+            mkdtboimg create "$BOOT_OUT/dtbo.img" --page_size=4096 "${DTBO_FILES[@]}"
+        else
+            python3 "$MKDTBOIMG" create "$BOOT_OUT/dtbo.img" --page_size=4096 "${DTBO_FILES[@]}"
+        fi
+    fi
+fi
 
 echo "[+] Packaging with AnyKernel3..."
 rm -f "$AK3_DIR/Image" "$AK3_DIR/dtbo.img" "$AK3_DIR/dtb" "$AK3_DIR"/*.zip
 cp "$BOOT_OUT/Image" "$AK3_DIR/Image"
-cp "$BOOT_OUT/dtbo.img" "$AK3_DIR/dtbo.img"
+[ -f "$BOOT_OUT/dtbo.img" ] && cp "$BOOT_OUT/dtbo.img" "$AK3_DIR/dtbo.img"
 cat "$BOOT_OUT/dts/vendor/qcom/"*.dtb > "$AK3_DIR/dtb"
 
 KVER=$(make -s -C "$KERNEL_DIR" kernelversion)
