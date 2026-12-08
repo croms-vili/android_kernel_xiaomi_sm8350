@@ -95,7 +95,7 @@ if [ ! -f "$BOOT_OUT/dtbo.img" ]; then
     MKDTBOIMG="$WORK_DIR/mkdtboimg.py"
     if ! command -v mkdtboimg >/dev/null 2>&1 && [ ! -f "$MKDTBOIMG" ]; then
         echo "[+] Downloading mkdtboimg.py..."
-        curl -fsSL "https://raw.githubusercontent.com/LineageOS/android_system_libufdt/lineage-22.1/utils/src/mkdtboimg.py" -o "$MKDTBOIMG"
+        curl -fsSL "https://android.googlesource.com/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT" | base64 -d > "$MKDTBOIMG"
     fi
     DTBO_FILES=("$BOOT_OUT/dts/vendor/qcom/"*.dtbo)
     if [ -e "${DTBO_FILES[0]}" ]; then
