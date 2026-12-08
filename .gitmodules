@@ -1,4 +1,4 @@
 [submodule "KernelSU"]
 	path = KernelSU
-	url = https://github.com/SukiSU-Ultra/SukiSU-Ultra.git
+	url = https://github.com/croms-vili/SukiSU-Nova.git
 	branch = builtin
