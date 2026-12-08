@@ -28,6 +28,7 @@ fi
 cd "$KERNEL_DIR"
 
 echo "[+] Ensuring submodules (KernelSU / SukiSU Nova) are initialized..."
+git submodule sync --recursive
 git submodule update --init --recursive
 
 CLANG_DIR="${CLANG_DIR:-$WORK_DIR/clang-r596125}"
